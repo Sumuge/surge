@@ -1,0 +1,69 @@
+const args = {};
+String(typeof $argument === 'string' ? $argument : '').split('&').forEach(p => {
+  const i = p.indexOf('=');
+  if (i > 0) args[p.slice(0, i).trim()] = p.slice(i + 1).trim();
+});
+const group = args.group || 'VPS';
+
+function api(path) {
+  return new Promise(resolve => {
+    setTimeout(() => resolve(null), 3000);
+    try { $httpAPI('GET', path, null, resolve); } catch (e) { resolve(null); }
+  });
+}
+
+// 策略组 → 当前选中的节点
+async function nodeName(name) {
+  let d = {};
+  try { d = $surge.selectGroupDetails().decisions || {}; } catch (e) {}
+  for (let i = 0; i < 5; i++) {
+    let next = d[name];
+    if (!next) {
+      const r = await api('/v1/policy_groups/select?group_name=' + encodeURIComponent(name));
+      next = r && r.policy;
+    }
+    if (!next || next === name) break;
+    name = next;
+  }
+  return name;
+}
+
+// 从节点配置里读 underlying-proxy
+async function underlying(node) {
+  const r = await api('/v1/policies/detail?policy_name=' + encodeURIComponent(node));
+  const m = JSON.stringify(r || {}).match(/underlying-proxy\s*=\s*([^,"\\]+)/);
+  return m ? m[1].trim() : null;
+}
+
+function lookup(policy) {
+  return new Promise(resolve => {
+    $httpClient.get({ url: 'http://ip-api.com/json/?lang=zh-CN', policy, timeout: 8 }, (err, res, body) => {
+      try {
+        const j = JSON.parse(body);
+        resolve(j.status === 'success' ? j : null);
+      } catch (e) { resolve(null); }
+    });
+  });
+}
+
+function place(j) {
+  if (!j) return '查询失败';
+  const flag = String.fromCodePoint(...[...j.countryCode].map(c => 127397 + c.charCodeAt(0)));
+  return `${flag} ${j.city || j.regionName || j.country}`;
+}
+
+(async () => {
+  const exit = await nodeName(group);
+  let entry = args.entry && args.entry !== 'auto' ? args.entry : await underlying(exit);
+  if (!entry) {
+    return $done({ title: `代理链 · ${exit}`, content: '没读到入口节点，请把 entry=auto 改成入口节点名', icon: 'link', 'icon-color': '#FF9500' });
+  }
+  entry = await nodeName(entry);
+  const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
+  $done({
+    title: `代理链 · ${exit}`,
+    content: `链路: ${entry} ➜ ${exit}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
+    icon: 'link',
+    'icon-color': a && b ? '#34C759' : '#FF3B30'
+  });
+})().catch(e => $done({ title: '代理链检测出错', content: String(e) }));
