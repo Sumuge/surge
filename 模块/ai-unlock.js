@@ -24,6 +24,15 @@ function region(code) {
   return `${flag} ${name}`;
 }
 
+// 读取策略组当前选中的节点（支持组套组）
+function nodeName(name) {
+  try {
+    const d = $surge.selectGroupDetails().decisions;
+    for (let i = 0; i < 5 && d[name]; i++) name = d[name];
+  } catch (e) {}
+  return name;
+}
+
 async function chatgpt() {
   const [t, app] = await Promise.all([trace('chatgpt.com'), get('https://ios.chat.openai.com/')]);
   const loc = t.loc || '??';
@@ -61,7 +70,7 @@ Promise.all([chatgpt(), claude(), gemini()]).then(list => {
   const ok = list.filter(x => x.ok).length;
   const loc = list[0].loc || list[1].loc;
   $done({
-    title: `AI 解锁 · ${policy}`,
+    title: `AI 解锁 · ${policy}` + (nodeName(policy) !== policy ? ` · ${nodeName(policy)}` : ''),
     content: list.map(x => x.text).join('\n') + `\n出口地区: ${region(loc)}`,
     icon: 'sparkles',
     'icon-color': ok === 3 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
