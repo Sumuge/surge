@@ -80,11 +80,14 @@ function place(j) {
   if (!entry) {
     return $done({ title: `代理链 · ${exit}`, content: '配置里没找到 underlying-proxy，请确认节点已设链式代理，或手动填 entry', icon: 'link', 'icon-color': '#FF9500' });
   }
-  entry = await nodeName(entry);
+  const via = entry;
+  entry = await nodeName(via);
+  // 读不到组内节点时，仍用组名发请求
+  const from = via === entry ? via : `${via}（${entry}）`;
   const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
   $done({
     title: `代理链 · ${exit}`,
-    content: `IP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
+    content: `节点: ${from} ➜ ${exit}\nIP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
     icon: 'link',
     'icon-color': a && b ? '#34C759' : '#FF3B30'
   });
