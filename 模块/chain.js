@@ -102,7 +102,7 @@ function place(j) {
   entry = await nodeName(via);
   // 读不到组内节点时，仍用组名发请求
   const from = via === entry ? via : `${via}（${entry}）`;
-  const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
+  const [a, b] = await Promise.all([lookup(via), lookup(group)]);
   $done({
     title: `代理链 · ${exit}`,
     content: (a ? '' : `入口错误: ${lastError}\n`) + `节点: ${from} ➜ ${b ? b.isp : '查询失败'}\nIP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
