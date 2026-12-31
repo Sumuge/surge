@@ -16,6 +16,14 @@ async function trace(host) {
   return { ip: pick('ip'), loc: pick('loc') };
 }
 
+function region(code) {
+  if (!/^[A-Z]{2}$/.test(code || '')) return '未知';
+  const flag = String.fromCodePoint(...[...code].map(c => 127397 + c.charCodeAt(0)));
+  let name = code;
+  try { name = new Intl.DisplayNames(['zh-CN'], { type: 'region' }).of(code); } catch (e) {}
+  return `${flag} ${name}`;
+}
+
 async function chatgpt() {
   const [t, app] = await Promise.all([trace('chatgpt.com'), get('https://ios.chat.openai.com/')]);
   const loc = t.loc || '??';
@@ -24,7 +32,7 @@ async function chatgpt() {
   else if (app.error || !t.loc) s = '⚠️ 请求失败';
   else if (/VPN/i.test(app.body)) s = '⚠️ IP 受限（App 可能不可用）';
   else s = '✅ 大概率可用';
-  return { ok: s[0] === '✅', ip: t.ip, text: `ChatGPT: ${s} [${loc}]` };
+  return { ok: s[0] === '✅', loc: t.loc, text: `ChatGPT: ${s} [${loc}]` };
 }
 
 async function claude() {
@@ -36,7 +44,7 @@ async function claude() {
   else if (r.error || !t.loc) s = '⚠️ 请求失败';
   else if (r.status === 403) s = '⚠️ 地区支持，但被 CF 拦截/验证';
   else s = '✅ 大概率可用';
-  return { ok: s[0] === '✅', ip: t.ip, text: `Claude: ${s} [${loc}]` };
+  return { ok: s[0] === '✅', loc: t.loc, text: `Claude: ${s} [${loc}]` };
 }
 
 async function gemini() {
@@ -51,10 +59,10 @@ async function gemini() {
 
 Promise.all([chatgpt(), claude(), gemini()]).then(list => {
   const ok = list.filter(x => x.ok).length;
-  const ip = list[0].ip || list[1].ip || '未知';
+  const loc = list[0].loc || list[1].loc;
   $done({
     title: `AI 解锁 · ${policy}`,
-    content: list.map(x => x.text).join('\n') + `\n出口 IP: ${ip}`,
+    content: list.map(x => x.text).join('\n') + `\n出口地区: ${region(loc)}`,
     icon: 'sparkles',
     'icon-color': ok === 3 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
   });
