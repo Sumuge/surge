@@ -57,15 +57,33 @@ function mask(j, icons = ['🌸', '🍀', '💎']) {
   return [j.query.split(sep)[0], ...icons].join(sep);
 }
 
-function lookup(policy) {
+// v5：依次尝试多个查询接口
+const SOURCES = [
+  ['http://ip-api.com/json/?lang=zh-CN', j => j.status === 'success' && j],
+  ['https://ipwho.is/?lang=zh-CN', j => j.success && { query: j.ip, countryCode: j.country_code, country: j.country, regionName: j.region, city: j.city, isp: j.connection && j.connection.isp }],
+  ['https://api.ip.sb/geoip', j => j.ip && { query: j.ip, countryCode: j.country_code, country: j.country, regionName: j.region, city: j.city, isp: j.isp }]
+];
+let lastError = '';
+
+function request(url, parse, policy) {
   return new Promise(resolve => {
-    $httpClient.get({ url: 'http://ip-api.com/json/?lang=zh-CN', policy, timeout: 8 }, (err, res, body) => {
+    $httpClient.get({ url, policy, timeout: 6, headers: { 'User-Agent': 'Mozilla/5.0' } }, (err, res, body) => {
       try {
-        const j = JSON.parse(body);
-        resolve(j.status === 'success' ? j : null);
-      } catch (e) { resolve(null); }
+        const j = parse(JSON.parse(body));
+        if (j && j.countryCode) return resolve(j);
+      } catch (e) {}
+      lastError = String(err || `HTTP ${res && res.status}`);
+      resolve(null);
     });
   });
+}
+
+async function lookup(policy) {
+  for (const [url, parse] of SOURCES) {
+    const j = await request(url, parse, policy);
+    if (j) return j;
+  }
+  return null;
 }
 
 function place(j) {
@@ -87,7 +105,7 @@ function place(j) {
   const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
   $done({
     title: `代理链 · ${exit}`,
-    content: `节点: ${from} ➜ ${exit}\nIP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
+    content: (a ? '' : `入口错误: ${lastError}\n`) + `节点: ${from} ➜ ${b ? b.isp : '查询失败'}\nIP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
     icon: 'link',
     'icon-color': a && b ? '#34C759' : '#FF3B30'
   });
