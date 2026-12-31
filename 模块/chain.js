@@ -35,6 +35,21 @@ async function underlying(node) {
   return m ? m[1].trim() : null;
 }
 
+// v2：从当前配置里找节点或策略组那一行的 underlying-proxy
+async function fromProfile(names) {
+  const r = await api('/v1/profiles/current?sensitive=0');
+  const lines = String((r && r.profile) || '').split(/\r?\n/);
+  for (const name of names) {
+    for (const line of lines) {
+      const i = line.indexOf('=');
+      if (i < 0 || line.slice(0, i).trim().replace(/^"|"$/g, '') !== name) continue;
+      const m = line.match(/underlying-proxy\s*=\s*"?([^,"]+)/);
+      if (m) return m[1].trim();
+    }
+  }
+  return null;
+}
+
 function lookup(policy) {
   return new Promise(resolve => {
     $httpClient.get({ url: 'http://ip-api.com/json/?lang=zh-CN', policy, timeout: 8 }, (err, res, body) => {
@@ -54,9 +69,9 @@ function place(j) {
 
 (async () => {
   const exit = await nodeName(group);
-  let entry = args.entry && args.entry !== 'auto' ? args.entry : await underlying(exit);
+  let entry = args.entry && args.entry !== 'auto' ? args.entry : await underlying(exit) || await fromProfile([exit, group]);
   if (!entry) {
-    return $done({ title: `代理链 · ${exit}`, content: '没读到入口节点，请把 entry=auto 改成入口节点名', icon: 'link', 'icon-color': '#FF9500' });
+    return $done({ title: `代理链 · ${exit}`, content: '配置里没找到 underlying-proxy，请确认节点已设链式代理，或手动填 entry', icon: 'link', 'icon-color': '#FF9500' });
   }
   entry = await nodeName(entry);
   const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
