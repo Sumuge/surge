@@ -24,12 +24,25 @@ function region(code) {
   return `${flag} ${name}`;
 }
 
-// 读取策略组当前选中的节点（支持组套组）
-function nodeName(name) {
-  try {
-    const d = $surge.selectGroupDetails().decisions;
-    for (let i = 0; i < 5 && d[name]; i++) name = d[name];
-  } catch (e) {}
+// 版本 v3：读取策略组当前选中的节点（支持组套组）
+function ask(name) {
+  return new Promise(resolve => {
+    setTimeout(() => resolve(null), 3000);
+    try {
+      $httpAPI('GET', '/v1/policy_groups/select?group_name=' + encodeURIComponent(name), null,
+        r => resolve(r && r.policy));
+    } catch (e) { resolve(null); }
+  });
+}
+
+async function nodeName(name) {
+  let d = {};
+  try { d = $surge.selectGroupDetails().decisions || {}; } catch (e) {}
+  for (let i = 0; i < 5; i++) {
+    const next = d[name] || await ask(name);
+    if (!next || next === name) break;
+    name = next;
+  }
   return name;
 }
 
@@ -66,11 +79,13 @@ async function gemini() {
   return { ok: s[0] === '✅', text: `Gemini: ${s} [${loc}]` };
 }
 
-Promise.all([chatgpt(), claude(), gemini()]).then(list => {
+Promise.all([chatgpt(), claude(), gemini(), nodeName(policy)]).then(all => {
+  const node = all[3];
+  const list = all.slice(0, 3);
   const ok = list.filter(x => x.ok).length;
   const loc = list[0].loc || list[1].loc;
   $done({
-    title: `AI 解锁 · ${policy}` + (nodeName(policy) !== policy ? ` · ${nodeName(policy)}` : ''),
+    title: `AI 解锁 · ${policy} · ${node === policy ? '未读到节点' : node}`,
     content: list.map(x => x.text).join('\n') + `\n出口地区: ${region(loc)}`,
     icon: 'sparkles',
     'icon-color': ok === 3 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
