@@ -50,6 +50,13 @@ async function fromProfile(names) {
   return null;
 }
 
+// 只保留 IP 第一段
+function mask(j, icons = ['🌸', '🍀', '💎']) {
+  if (!j || !j.query) return '查询失败';
+  const sep = j.query.includes(':') ? ':' : '.';
+  return [j.query.split(sep)[0], ...icons].join(sep);
+}
+
 function lookup(policy) {
   return new Promise(resolve => {
     $httpClient.get({ url: 'http://ip-api.com/json/?lang=zh-CN', policy, timeout: 8 }, (err, res, body) => {
@@ -77,7 +84,7 @@ function place(j) {
   const [a, b] = await Promise.all([lookup(entry), lookup(exit)]);
   $done({
     title: `代理链 · ${exit}`,
-    content: `链路: ${entry} ➜ ${exit}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
+    content: `IP: ${mask(a)} ➜ ${mask(b, ['🌙', '⭐', '🔮'])}\n位置: ${place(a)} ➜ ${place(b)}\n运营商: ${a ? a.isp : '查询失败'} ➜ ${b ? b.isp : '查询失败'}`,
     icon: 'link',
     'icon-color': a && b ? '#34C759' : '#FF3B30'
   });
