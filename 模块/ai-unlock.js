@@ -46,16 +46,34 @@ async function nodeName(name) {
   return name;
 }
 
-// Muse 只按出口地区判断（名单截至 2026-12，账号地区和年龄另算）
-const MUSE = ('US CA MX BR GB CH NO IS LI JP KR SG HK TW AU NZ AE SA QA KW OM BH ' +
-  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE').split(' ');
+// MetaAI 只按出口地区判断：Meta 没有完整名单，这里只排除常见受限地区
+const META_BLOCKED = ['CN', 'RU', 'BY', 'IR', 'CU', 'KP', 'SY'];
+
+// 读不到 meta.ai 的标记时退回出口地区，并注明（按出口）
+function metaLine(m, exitLoc) {
+  const loc = m.loc || exitLoc;
+  const guess = !loc ? '请求失败' : META_BLOCKED.includes(loc) ? '地区不支持' : '大概率可用';
+  const status = m.allowed === true ? '大概率可用' : m.allowed === false ? '地区不支持' : guess;
+  const note = m.loc ? '' : m.allowed === null ? '（按出口）' : '（地区按出口）';
+  return line(`MetaAI: - ${status} [x]`, loc) + note;
+}
 
 // 冒号后面显示成：SG🇸🇬大概率可用
 function line(text, loc) {
   const m = text.match(/^(\w+): \S+ (.+) \[.*\]$/);
   if (!m) return text;
-  const tag = /^[A-Z]{2}$/.test(loc || '') ? loc + region(loc).split(' ')[0] : '??';
+  // 对照表里没有的三位码原样显示
+  const tag = /^[A-Z]{2}$/.test(loc || '') ? loc + region(loc).split(' ')[0] : loc || '??';
   return `${m[1]}: ${tag}${m[2]}`;
+}
+
+// 直接读 meta.ai 首页的拦截页、isAllowed 和 tosRegion 标记
+async function metaai() {
+  const r = await get('https://www.meta.ai/', { headers: { 'User-Agent': UA, 'Accept': 'text/html', 'Accept-Language': 'en-US,en' } });
+  const allowed = (r.body.match(/isAllowed\\?"?\s*:\s*(true|false)/) || [])[1];
+  const loc = (r.body.match(/tosRegion\\?"?\s*:\s*\\?"([A-Z]{2})\b/) || [])[1];
+  const blocked = r.body.includes('AbraGeoBlockedErrorRoot') || allowed === 'false';
+  return { loc, allowed: blocked ? false : allowed === 'true' ? true : null };
 }
 
 async function chatgpt() {
@@ -81,6 +99,15 @@ async function claude() {
   return { ok: s[0] === '✅', loc: t.loc, text: `Claude: ${s} [${loc}]` };
 }
 
+// Gemini 返回三位地区码，转成两位
+const ISO3 = {};
+('USA:US CAN:CA MEX:MX BRA:BR ARG:AR CHL:CL GBR:GB IRL:IE DEU:DE FRA:FR NLD:NL BEL:BE LUX:LU CHE:CH AUT:AT ' +
+ 'ITA:IT ESP:ES PRT:PT SWE:SE NOR:NO FIN:FI DNK:DK ISL:IS POL:PL CZE:CZ SVK:SK HUN:HU ROU:RO BGR:BG GRC:GR ' +
+ 'EST:EE LVA:LV LTU:LT UKR:UA MDA:MD SRB:RS HRV:HR SVN:SI TUR:TR RUS:RU BLR:BY KAZ:KZ JPN:JP KOR:KR CHN:CN ' +
+ 'HKG:HK MAC:MO TWN:TW SGP:SG MYS:MY THA:TH VNM:VN PHL:PH IDN:ID KHM:KH IND:IN PAK:PK BGD:BD ARE:AE SAU:SA ' +
+ 'QAT:QA KWT:KW BHR:BH OMN:OM ISR:IL EGY:EG ZAF:ZA NGA:NG KEN:KE AUS:AU NZL:NZ COL:CO PER:PE')
+  .split(' ').forEach(p => { const [a, b] = p.split(':'); ISO3[a] = b; });
+
 async function gemini() {
   const r = await get('https://gemini.google.com/');
   const loc = (r.body.match(/,2,1,200,"([A-Z]{3})"/) || [])[1] || '??';
@@ -88,19 +115,20 @@ async function gemini() {
   if (r.error || r.status !== 200) s = '⚠️ 请求失败';
   else if (r.body.includes('45631641,null,true')) s = '✅ 大概率可用';
   else s = '❌ 可能不支持';
-  return { ok: s[0] === '✅', text: `Gemini: ${s} [${loc}]` };
+  return { ok: s[0] === '✅', loc: ISO3[loc] || (loc === '??' ? undefined : loc), text: `Gemini: ${s} [${loc}]` };
 }
 
-Promise.all([chatgpt(), claude(), gemini(), nodeName(policy)]).then(all => {
+Promise.all([chatgpt(), claude(), gemini(), nodeName(policy), metaai()]).then(all => {
   const node = all[3];
+  const meta = all[4];
   const list = all.slice(0, 3);
-  const ok = list.filter(x => x.ok).length + (MUSE.includes(list[0].loc || list[1].loc) ? 1 : 0);
+  const ok = list.filter(x => x.ok).length + (metaLine(meta, list[0].loc || list[1].loc).includes('大概率可用') ? 1 : 0);
   const loc = list[0].loc || list[1].loc;
   $done({
     title: `AI 解锁 · ${policy} · ${node === policy ? '未读到节点' : node}`,
     content: `出口地区: ${region(loc)}\n` +
       list.map(x => line(x.text, x.loc || loc))
-        .concat(line(`Muse: - ${!loc ? '请求失败' : MUSE.includes(loc) ? '地区支持' : '地区不支持'} [x]`, loc))
+        .concat(metaLine(meta, loc))
         .join('\n'),
     icon: 'sparkles',
     'icon-color': ok === 4 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
