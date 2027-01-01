@@ -46,6 +46,18 @@ async function nodeName(name) {
   return name;
 }
 
+// Muse 只按出口地区判断（名单截至 2026-12，账号地区和年龄另算）
+const MUSE = ('US CA MX BR GB CH NO IS LI JP KR SG HK TW AU NZ AE SA QA KW OM BH ' +
+  'AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE').split(' ');
+
+// 冒号后面显示成：SG🇸🇬大概率可用
+function line(text, loc) {
+  const m = text.match(/^(\w+): \S+ (.+) \[.*\]$/);
+  if (!m) return text;
+  const tag = /^[A-Z]{2}$/.test(loc || '') ? loc + region(loc).split(' ')[0] : '??';
+  return `${m[1]}: ${tag}${m[2]}`;
+}
+
 async function chatgpt() {
   const [t, app] = await Promise.all([trace('chatgpt.com'), get('https://ios.chat.openai.com/')]);
   const loc = t.loc || '??';
@@ -82,12 +94,15 @@ async function gemini() {
 Promise.all([chatgpt(), claude(), gemini(), nodeName(policy)]).then(all => {
   const node = all[3];
   const list = all.slice(0, 3);
-  const ok = list.filter(x => x.ok).length;
+  const ok = list.filter(x => x.ok).length + (MUSE.includes(list[0].loc || list[1].loc) ? 1 : 0);
   const loc = list[0].loc || list[1].loc;
   $done({
     title: `AI 解锁 · ${policy} · ${node === policy ? '未读到节点' : node}`,
-    content: list.map(x => x.text).join('\n') + `\n出口地区: ${region(loc)}`,
+    content: `出口地区: ${region(loc)}\n` +
+      list.map(x => line(x.text, x.loc || loc))
+        .concat(line(`Muse: - ${!loc ? '请求失败' : MUSE.includes(loc) ? '地区支持' : '地区不支持'} [x]`, loc))
+        .join('\n'),
     icon: 'sparkles',
-    'icon-color': ok === 3 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
+    'icon-color': ok === 4 ? '#34C759' : ok ? '#FF9500' : '#FF3B30'
   });
 }).catch(e => $done({ title: 'AI 解锁检测出错', content: String(e) }));
