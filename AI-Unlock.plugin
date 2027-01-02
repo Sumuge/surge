@@ -1,0 +1,5 @@
+#!name=AI 解锁检测
+#!desc=在节点或策略组上运行，检测 ChatGPT / Claude / Gemini / MetaAI
+
+[Script]
+generic script-path=https://raw.githubusercontent.com/Sumuge/surge/refs/heads/main/%E6%A8%A1%E5%9D%97/ai-unlock-loon.js, tag=AI 解锁检测, timeout=30, img-url=sparkles.system
